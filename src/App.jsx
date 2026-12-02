@@ -1,0 +1,328 @@
+import { useEffect, useMemo, useState } from 'react'
+import SystemBanner from './components/SystemBanner.jsx'
+import Navbar from './components/Navbar.jsx'
+import Sidebar from './components/Sidebar.jsx'
+import TaskCard from './components/TaskCard.jsx'
+import TaskForm from './components/TaskForm.jsx'
+import Analytics from './components/Analytics.jsx'
+import {
+  createTask as createTaskRequest,
+  deleteTask as deleteTaskRequest,
+  deleteTaskAttachment as deleteTaskAttachmentRequest,
+  fetchTasks,
+  uploadTaskAttachments,
+  updateTask as updateTaskRequest,
+} from './services/taskApi.js'
+import './App.css'
+
+const pageCopy = {
+  Dashboard: ['Good morning, Alex', 'Here’s what’s happening across your workspace today.'],
+  Tasks: ['All tasks', 'Keep your team’s work moving forward.'],
+  'Completed tasks': ['Completed tasks', 'A look at the work your team has finished.'],
+  Analytics: ['Workspace analytics', 'A live snapshot of activity from your connected data source.'],
+  Settings: ['Workspace settings', 'Manage your workspace preferences.'],
+}
+
+const todayLabel = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+}).format(new Date()).toUpperCase()
+
+function App() {
+  const [tasks, setTasks] = useState([])
+  const [tasksLoading, setTasksLoading] = useState(true)
+  const [tasksLoadError, setTasksLoadError] = useState('')
+  const [taskError, setTaskError] = useState('')
+  const [actionTaskId, setActionTaskId] = useState(null)
+  const [reloadTasks, setReloadTasks] = useState(0)
+  const [activePage, setActivePage] = useState('Dashboard')
+  const [search, setSearch] = useState('')
+  const [showTaskForm, setShowTaskForm] = useState(false)
+  const [showSidebar, setShowSidebar] = useState(false)
+  const [toast, setToast] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchTasks(controller.signal)
+      .then((loadedTasks) => {
+        setTasks(loadedTasks)
+        setTasksLoadError('')
+        setTasksLoading(false)
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setTasksLoadError(error.message || 'Tasks could not be loaded.')
+          setTasksLoading(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [reloadTasks])
+
+  const visibleTasks = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return tasks.filter((task) => {
+      const matchesPage = activePage !== 'Completed tasks' || task.status === 'Completed'
+      const matchesSearch =
+        !query ||
+        `${task.title} ${task.description} ${task.category}`.toLowerCase().includes(query)
+      return matchesPage && matchesSearch
+    })
+  }, [activePage, search, tasks])
+
+  const handleTaskCreated = async (task, files = []) => {
+    const savedTask = await createTaskRequest(task)
+    setTasks((currentTasks) => [savedTask, ...currentTasks])
+    setTaskError('')
+    let attachmentError = ''
+    if (files.length) {
+      try {
+        const taskWithAttachments = await uploadTaskAttachments(savedTask.id, files)
+        setTasks((currentTasks) =>
+          currentTasks.map((currentTask) =>
+            currentTask.id === savedTask.id ? taskWithAttachments : currentTask,
+          ),
+        )
+      } catch (error) {
+        attachmentError = `Task created, but attachments could not be uploaded: ${error.message}`
+      }
+    }
+    setToast(attachmentError ? 'Task created successfully.' : 'Task created successfully.')
+    window.setTimeout(() => setToast(''), 3500)
+    return { attachmentError }
+  }
+
+  const updateTaskStatus = async (taskId, status) => {
+    if (actionTaskId) return
+    setActionTaskId(taskId)
+    setTaskError('')
+    try {
+      const savedTask = await updateTaskRequest(taskId, { status })
+      setTasks((currentTasks) =>
+        currentTasks.map((task) => (task.id === taskId ? savedTask : task)),
+      )
+    } catch (error) {
+      setTaskError(error.message || 'The task could not be updated.')
+    } finally {
+      setActionTaskId(null)
+    }
+  }
+
+  const deleteTask = async (taskId) => {
+    if (actionTaskId) return
+    setActionTaskId(taskId)
+    setTaskError('')
+    try {
+      await deleteTaskRequest(taskId)
+      setTasks((currentTasks) => currentTasks.filter((task) => task.id !== taskId))
+    } catch (error) {
+      setTaskError(error.message || 'The task could not be deleted.')
+    } finally {
+      setActionTaskId(null)
+    }
+  }
+
+  const deleteTaskAttachment = async (taskId, attachmentId) => {
+    if (actionTaskId) return
+    setActionTaskId(taskId)
+    setTaskError('')
+    try {
+      const updatedTask = await deleteTaskAttachmentRequest(taskId, attachmentId)
+      setTasks((currentTasks) =>
+        currentTasks.map((task) => (task.id === taskId ? updatedTask : task)),
+      )
+    } catch (error) {
+      setTaskError(error.message || 'The attachment could not be deleted.')
+    } finally {
+      setActionTaskId(null)
+    }
+  }
+
+  const [title, description] = pageCopy[activePage]
+  const completedCount = tasks.filter((task) => task.status === 'Completed').length
+  const activeCount = tasks.filter((task) => task.status !== 'Completed').length
+
+  return (
+    <div className="app-shell">
+      <SystemBanner />
+      <Navbar
+        search={search}
+        onSearchChange={setSearch}
+        onMenuClick={() => setShowSidebar((visible) => !visible)}
+        onHomeClick={() => setActivePage('Dashboard')}
+      />
+      <div className="workspace">
+        <Sidebar
+          activePage={activePage}
+          isOpen={showSidebar}
+          taskCount={tasks.length}
+          onNavigate={(page) => {
+            setActivePage(page)
+            setShowSidebar(false)
+          }}
+        />
+        {showSidebar && (
+          <button
+            type="button"
+            className="sidebar-backdrop"
+            aria-label="Close navigation menu"
+            onClick={() => setShowSidebar(false)}
+          />
+        )}
+        <main className="main-content" id="dashboard">
+          <div className="page-heading">
+            <div>
+              <p className="eyebrow">{activePage === 'Dashboard' ? todayLabel : 'WORKSPACE'}</p>
+              <h1>{title}</h1>
+              <p className="page-description">{description}</p>
+            </div>
+            {activePage !== 'Settings' && activePage !== 'Analytics' && (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => setShowTaskForm((visible) => !visible)}
+                aria-expanded={showTaskForm}
+              >
+                <span aria-hidden="true">+</span>
+                {showTaskForm ? 'Close form' : 'New task'}
+              </button>
+            )}
+          </div>
+
+          {activePage === 'Dashboard' && (
+            <section className="overview-grid" aria-label="Task overview">
+              <article className="overview-card">
+                <span className="overview-icon icon-lilac" aria-hidden="true">◷</span>
+                <div><p>Active tasks</p><strong>{activeCount}</strong></div>
+                <span className="overview-note">Across your workspace</span>
+              </article>
+              <article className="overview-card">
+                <span className="overview-icon icon-mint" aria-hidden="true">✓</span>
+                <div><p>Completed</p><strong>{completedCount}</strong></div>
+                <span className="overview-note">Nice work, team</span>
+              </article>
+              <article className="overview-card">
+                <span className="overview-icon icon-peach" aria-hidden="true">↗</span>
+                <div>
+                  <p>Due this week</p>
+                  <strong>
+                    {tasks.filter((task) => {
+                      if (task.status === 'Completed') return false
+                      if (!task.dueDate) return false
+                      const [year, month, day] = task.dueDate.split('-').map(Number)
+                      const due = Date.UTC(year, month - 1, day)
+                      const now = new Date()
+                      const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+                      const daysUntilDue = (due - today) / 86400000
+                      return daysUntilDue >= 0 && daysUntilDue <= 7
+                    }).length}
+                  </strong>
+                </div>
+                <span className="overview-note">Keep things on track</span>
+              </article>
+            </section>
+          )}
+
+          {showTaskForm && activePage !== 'Settings' && activePage !== 'Analytics' && (
+            <TaskForm
+              onTaskCreated={handleTaskCreated}
+              onCancel={() => setShowTaskForm(false)}
+            />
+          )}
+
+          {toast && <p className="toast-message" role="status">{toast}</p>}
+          {taskError && <p className="toast-message" role="alert">{taskError}</p>}
+
+          {activePage === 'Settings' ? (
+            <section className="settings-card">
+              <div>
+                <h2>Workspace preferences</h2>
+                <p>Personalize how you keep up with work in PulseWorks AI.</p>
+              </div>
+              <label className="settings-row">
+                <span><strong>Email notifications</strong><small>Receive updates when a task is assigned to you.</small></span>
+                <input type="checkbox" defaultChecked aria-label="Email notifications" />
+              </label>
+              <label className="settings-row">
+                <span><strong>Weekly summary</strong><small>Get a Monday summary of your team's progress.</small></span>
+                <input type="checkbox" aria-label="Weekly summary" />
+              </label>
+            </section>
+          ) : activePage === 'Analytics' ? (
+            <Analytics />
+          ) : (
+            <section className="task-section">
+              <div className="section-heading">
+                <div>
+                  <h2>{activePage === 'Completed tasks' ? 'Recently completed' : 'Your tasks'}</h2>
+                  <p>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'} in view</p>
+                </div>
+                <label className="filter-label">
+                  <span className="sr-only">Filter tasks by status</span>
+                  <select
+                    aria-label="Filter tasks by status"
+                    onChange={(event) => {
+                      if (event.target.value === 'all') setActivePage('Tasks')
+                      else setActivePage(event.target.value)
+                    }}
+                    value={activePage === 'Completed tasks' ? 'Completed tasks' : 'all'}
+                  >
+                    <option value="all">All tasks</option>
+                    <option value="Completed tasks">Completed</option>
+                  </select>
+                </label>
+              </div>
+              {tasksLoading ? (
+                <div className="empty-state" aria-busy="true" role="status">
+                  <p>Loading tasks…</p>
+                </div>
+              ) : tasksLoadError ? (
+                <div className="empty-state" role="alert">
+                  <h3>Tasks are unavailable</h3>
+                  <p>{tasksLoadError}</p>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      setTasksLoading(true)
+                      setTasksLoadError('')
+                      setReloadTasks((count) => count + 1)
+                    }}
+                  >
+                    Retry loading tasks
+                  </button>
+                </div>
+              ) : visibleTasks.length > 0 ? (
+                <div className="task-list">
+                  {visibleTasks.map((task) => (
+                    <TaskCard
+                      key={task.id}
+                      task={task}
+                      onStatusChange={updateTaskStatus}
+                      onDelete={deleteTask}
+                      onAttachmentDelete={deleteTaskAttachment}
+                      disabled={actionTaskId !== null}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <span aria-hidden="true">✦</span>
+                  <h3>No tasks found</h3>
+                  <p>Try a different search or create a new task to get started.</p>
+                  <button type="button" className="text-button" onClick={() => setShowTaskForm(true)}>
+                    Create a task
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+          <footer className="page-footer">Made for focused teams <span aria-hidden="true">·</span> PulseWorks AI</footer>
+        </main>
+      </div>
+    </div>
+  )
+}
+
+export default App
