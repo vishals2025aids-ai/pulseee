@@ -1,405 +1,189 @@
-import { useEffect, useMemo, useState } from 'react'
-import SystemBanner from './components/SystemBanner.jsx'
-import Navbar from './components/Navbar.jsx'
-import Sidebar from './components/Sidebar.jsx'
-import TaskCard from './components/TaskCard.jsx'
-import TaskForm from './components/TaskForm.jsx'
-import Analytics from './components/Analytics.jsx'
-import AuthScreen from './components/AuthScreen.jsx'
-import { getCurrentUser, login, logout, register } from './services/authApi.js'
+
+import { useEffect, useState } from "react";
 import {
-  createTask as createTaskRequest,
-  deleteTask as deleteTaskRequest,
-  deleteTaskAttachment as deleteTaskAttachmentRequest,
-  fetchTasks,
-  uploadTaskAttachments,
-  updateTask as updateTaskRequest,
-} from './services/taskApi.js'
-import './App.css'
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 
-const pageCopy = {
-  Dashboard: ['Good morning, Alex', 'Here’s what’s happening across your workspace today.'],
-  Tasks: ['All tasks', 'Keep your team’s work moving forward.'],
-  'Completed tasks': ['Completed tasks', 'A look at the work your team has finished.'],
-  Analytics: ['Workspace analytics', 'A live snapshot of activity from your connected data source.'],
-  Settings: ['Workspace settings', 'Manage your workspace preferences.'],
-}
+import "./App.css";
 
-const todayLabel = new Intl.DateTimeFormat(undefined, {
-  weekday: 'long',
-  month: 'long',
-  day: 'numeric',
-}).format(new Date()).toUpperCase()
+import Sidebar from "./components/Sidebar";
+import Navbar from "./components/Navbar";
+import ProtectedRoute from "./components/ProtectedRoute";
 
-function App() {
-  const [user, setUser] = useState(null)
-  const [sessionLoading, setSessionLoading] = useState(true)
-  const [sessionError, setSessionError] = useState('')
-  const [tasks, setTasks] = useState([])
-  const [tasksLoading, setTasksLoading] = useState(true)
-  const [tasksLoadError, setTasksLoadError] = useState('')
-  const [taskError, setTaskError] = useState('')
-  const [actionTaskId, setActionTaskId] = useState(null)
-  const [reloadTasks, setReloadTasks] = useState(0)
-  const [activePage, setActivePage] = useState('Dashboard')
-  const [search, setSearch] = useState('')
-  const [showTaskForm, setShowTaskForm] = useState(false)
-  const [showSidebar, setShowSidebar] = useState(false)
-  const [toast, setToast] = useState('')
+import Tasks from "./pages/Tasks";
+import Analytics from "./pages/Analytics";
+import Settings from "./pages/Settings";
+import ExternalAPI from "./pages/ExternalAPI";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
 
-  useEffect(() => {
-    const controller = new AbortController()
-    getCurrentUser(controller.signal)
-      .then((currentUser) => {
-        setUser(currentUser)
-        setSessionError('')
-        setSessionLoading(false)
-      })
-      .catch((error) => {
-        if (error.name !== 'AbortError') {
-          setSessionError(error.message || 'The session could not be checked.')
-          setSessionLoading(false)
-        }
-      })
-    return () => controller.abort()
-  }, [])
+import { useAuth } from "./context/AuthContext";
+import backendApi from "./services/backendApi";
 
-  useEffect(() => {
-    if (!user) return undefined
+function WorkspaceLayout() {
+  const { user } = useAuth();
+  const [tasks, setTasks] = useState([]);
+  const [taskLoading, setTaskLoading] = useState(true);
+  const [taskError, setTaskError] = useState("");
 
-    const controller = new AbortController()
-    fetchTasks(controller.signal)
-      .then((loadedTasks) => {
-        setTasks(loadedTasks)
-        setTasksLoadError('')
-        setTasksLoading(false)
-      })
-      .catch((error) => {
-        if (error.name !== 'AbortError') {
-          if (error.status === 401) {
-            setUser(null)
-            setTasksLoading(false)
-          }
-          setTasksLoadError(error.message || 'Tasks could not be loaded.')
-          setTasksLoading(false)
-        }
-      })
-
-    return () => controller.abort()
-  }, [reloadTasks, user])
-
-  const handleAuthenticate = async (mode, credentials) => {
-    const authenticatedUser = mode === 'register'
-      ? await register(credentials)
-      : await login(credentials)
-    setUser(authenticatedUser)
-    setSessionError('')
-    setTasksLoading(true)
-  }
-
-  const handleLogout = async () => {
+  async function fetchTasks() {
     try {
-      await logout()
-      setUser(null)
-      setTasks([])
-      setTasksLoading(false)
-      setTaskError('')
-      setShowTaskForm(false)
+      setTaskError("");
+
+      const response = await backendApi.get("/tasks");
+
+      const data = response.data?.data;
+
+      const taskList = Array.isArray(data)
+        ? data
+        : data?.tasks || response.data?.tasks || [];
+
+      setTasks(taskList);
     } catch (error) {
-      setTaskError(error.message || 'You could not be signed out. Please try again.')
+      setTaskError(
+        error.response?.data?.message ||
+        "Unable to load tasks."
+      );
+    } finally {
+      setTaskLoading(false);
     }
   }
 
-  const visibleTasks = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return tasks.filter((task) => {
-      const matchesPage = activePage !== 'Completed tasks' || task.status === 'Completed'
-      const matchesSearch =
-        !query ||
-        `${task.title} ${task.description} ${task.category}`.toLowerCase().includes(query)
-      return matchesPage && matchesSearch
-    })
-  }, [activePage, search, tasks])
+  useEffect(() => {
+    fetchTasks();
+  }, []);
 
-  const handleTaskCreated = async (task, files = []) => {
-    let savedTask
-    try {
-      savedTask = await createTaskRequest(task)
-    } catch (error) {
-      if (error.status === 401) setUser(null)
-      throw error
+  async function handleTaskCreate(newTask) {
+    const response = await backendApi.post("/tasks", {
+      ...newTask,
+      status: "Pending",
+    });
+
+    const data = response.data?.data;
+    const createdTask = data?.task || data;
+
+    if (!createdTask?._id) {
+      await fetchTasks();
+      return;
     }
-    setTasks((currentTasks) => [savedTask, ...currentTasks])
-    setTaskError('')
-    let attachmentError = ''
-    if (files.length) {
-      try {
-        const taskWithAttachments = await uploadTaskAttachments(savedTask.id, files)
-        setTasks((currentTasks) =>
-          currentTasks.map((currentTask) =>
-            currentTask.id === savedTask.id ? taskWithAttachments : currentTask,
-          ),
+
+    setTasks((previousTasks) => [
+      ...previousTasks,
+      createdTask,
+    ]);
+
+    alert("Task saved successfully!");
+  }
+
+  async function handleStatusChange(id, newStatus) {
+    try {
+      const response = await backendApi.put(`/tasks/${id}`, {
+        status: newStatus,
+      });
+
+      const data = response.data?.data;
+      const updatedTask = data?.task || data;
+
+      setTasks((previousTasks) =>
+        previousTasks.map((task) =>
+          task._id === id
+            ? { ...task, ...updatedTask }
+            : task
         )
-      } catch (error) {
-        if (error.status === 401) setUser(null)
-        attachmentError = `Task created, but attachments could not be uploaded: ${error.message}`
-      }
-    }
-    setToast(attachmentError ? 'Task created successfully.' : 'Task created successfully.')
-    window.setTimeout(() => setToast(''), 3500)
-    return { attachmentError }
-  }
-
-  const updateTaskStatus = async (taskId, status) => {
-    if (actionTaskId) return
-    setActionTaskId(taskId)
-    setTaskError('')
-    try {
-      const savedTask = await updateTaskRequest(taskId, { status })
-      setTasks((currentTasks) =>
-        currentTasks.map((task) => (task.id === taskId ? savedTask : task)),
-      )
+      );
     } catch (error) {
-      if (error.status === 401) setUser(null)
-      setTaskError(error.message || 'The task could not be updated.')
-    } finally {
-      setActionTaskId(null)
+      alert(
+        error.response?.data?.message ||
+        "Task status update failed."
+      );
     }
-  }
-
-  const deleteTask = async (taskId) => {
-    if (actionTaskId) return
-    setActionTaskId(taskId)
-    setTaskError('')
-    try {
-      await deleteTaskRequest(taskId)
-      setTasks((currentTasks) => currentTasks.filter((task) => task.id !== taskId))
-    } catch (error) {
-      if (error.status === 401) setUser(null)
-      setTaskError(error.message || 'The task could not be deleted.')
-    } finally {
-      setActionTaskId(null)
-    }
-  }
-
-  const deleteTaskAttachment = async (taskId, attachmentId) => {
-    if (actionTaskId) return
-    setActionTaskId(taskId)
-    setTaskError('')
-    try {
-      const updatedTask = await deleteTaskAttachmentRequest(taskId, attachmentId)
-      setTasks((currentTasks) =>
-        currentTasks.map((task) => (task.id === taskId ? updatedTask : task)),
-      )
-    } catch (error) {
-      if (error.status === 401) setUser(null)
-      setTaskError(error.message || 'The attachment could not be deleted.')
-    } finally {
-      setActionTaskId(null)
-    }
-  }
-
-  const [pageTitle, description] = pageCopy[activePage]
-  const title = activePage === 'Dashboard'
-    ? `Good morning, ${user?.name.split(/\s+/)[0] || 'there'}`
-    : pageTitle
-  const completedCount = tasks.filter((task) => task.status === 'Completed').length
-  const activeCount = tasks.filter((task) => task.status !== 'Completed').length
-
-  if (sessionLoading) {
-    return (
-      <main className="auth-page" aria-busy="true" role="status">
-        <p>Checking your session…</p>
-      </main>
-    )
-  }
-
-  if (!user) {
-    return <AuthScreen onAuthenticate={handleAuthenticate} initialError={sessionError} />
   }
 
   return (
-    <div className="app-shell">
-      <SystemBanner />
-      <Navbar
-        user={user}
-        onLogout={handleLogout}
-        search={search}
-        onSearchChange={setSearch}
-        onMenuClick={() => setShowSidebar((visible) => !visible)}
-        onHomeClick={() => setActivePage('Dashboard')}
-      />
-      <div className="workspace">
-        <Sidebar
-          activePage={activePage}
-          isOpen={showSidebar}
-          taskCount={tasks.length}
-          onNavigate={(page) => {
-            setActivePage(page)
-            setShowSidebar(false)
-          }}
-        />
-        {showSidebar && (
-          <button
-            type="button"
-            className="sidebar-backdrop"
-            aria-label="Close navigation menu"
-            onClick={() => setShowSidebar(false)}
-          />
-        )}
-        <main className="main-content" id="dashboard">
-          <div className="page-heading">
-            <div>
-              <p className="eyebrow">{activePage === 'Dashboard' ? todayLabel : 'WORKSPACE'}</p>
-              <h1>{title}</h1>
-              <p className="page-description">{description}</p>
-            </div>
-            {activePage !== 'Settings' && activePage !== 'Analytics' && (
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => setShowTaskForm((visible) => !visible)}
-                aria-expanded={showTaskForm}
-              >
-                <span aria-hidden="true">+</span>
-                {showTaskForm ? 'Close form' : 'New task'}
-              </button>
-            )}
-          </div>
+    <div className="dashboard-layout">
+      <Sidebar />
 
-          {activePage === 'Dashboard' && (
-            <section className="overview-grid" aria-label="Task overview">
-              <article className="overview-card">
-                <span className="overview-icon icon-lilac" aria-hidden="true">◷</span>
-                <div><p>Active tasks</p><strong>{activeCount}</strong></div>
-                <span className="overview-note">Across your workspace</span>
-              </article>
-              <article className="overview-card">
-                <span className="overview-icon icon-mint" aria-hidden="true">✓</span>
-                <div><p>Completed</p><strong>{completedCount}</strong></div>
-                <span className="overview-note">Nice work, team</span>
-              </article>
-              <article className="overview-card">
-                <span className="overview-icon icon-peach" aria-hidden="true">↗</span>
-                <div>
-                  <p>Due this week</p>
-                  <strong>
-                    {tasks.filter((task) => {
-                      if (task.status === 'Completed') return false
-                      if (!task.dueDate) return false
-                      const [year, month, day] = task.dueDate.split('-').map(Number)
-                      const due = Date.UTC(year, month - 1, day)
-                      const now = new Date()
-                      const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
-                      const daysUntilDue = (due - today) / 86400000
-                      return daysUntilDue >= 0 && daysUntilDue <= 7
-                    }).length}
-                  </strong>
-                </div>
-                <span className="overview-note">Keep things on track</span>
-              </article>
-            </section>
-          )}
+      <div className="workspace-area">
+        <Navbar />
 
-          {showTaskForm && activePage !== 'Settings' && activePage !== 'Analytics' && (
-            <TaskForm
-              onTaskCreated={handleTaskCreated}
-              onCancel={() => setShowTaskForm(false)}
-            />
-          )}
-
-          {toast && <p className="toast-message" role="status">{toast}</p>}
-          {taskError && <p className="toast-message" role="alert">{taskError}</p>}
-
-          {activePage === 'Settings' ? (
-            <section className="settings-card">
-              <div>
-                <h2>Workspace preferences</h2>
-                <p>Personalize how you keep up with work in PulseWorks AI.</p>
-              </div>
-              <label className="settings-row">
-                <span><strong>Email notifications</strong><small>Receive updates when a task is assigned to you.</small></span>
-                <input type="checkbox" defaultChecked aria-label="Email notifications" />
-              </label>
-              <label className="settings-row">
-                <span><strong>Weekly summary</strong><small>Get a Monday summary of your team's progress.</small></span>
-                <input type="checkbox" aria-label="Weekly summary" />
-              </label>
-            </section>
-          ) : activePage === 'Analytics' ? (
-            <Analytics />
-          ) : (
-            <section className="task-section">
-              <div className="section-heading">
-                <div>
-                  <h2>{activePage === 'Completed tasks' ? 'Recently completed' : 'Your tasks'}</h2>
-                  <p>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'} in view</p>
-                </div>
-                <label className="filter-label">
-                  <span className="sr-only">Filter tasks by status</span>
-                  <select
-                    aria-label="Filter tasks by status"
-                    onChange={(event) => {
-                      if (event.target.value === 'all') setActivePage('Tasks')
-                      else setActivePage(event.target.value)
-                    }}
-                    value={activePage === 'Completed tasks' ? 'Completed tasks' : 'all'}
-                  >
-                    <option value="all">All tasks</option>
-                    <option value="Completed tasks">Completed</option>
-                  </select>
-                </label>
-              </div>
-              {tasksLoading ? (
-                <div className="empty-state" aria-busy="true" role="status">
-                  <p>Loading tasks…</p>
-                </div>
-              ) : tasksLoadError ? (
-                <div className="empty-state" role="alert">
-                  <h3>Tasks are unavailable</h3>
-                  <p>{tasksLoadError}</p>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => {
-                      setTasksLoading(true)
-                      setTasksLoadError('')
-                      setReloadTasks((count) => count + 1)
-                    }}
-                  >
-                    Retry loading tasks
-                  </button>
-                </div>
-              ) : visibleTasks.length > 0 ? (
-                <div className="task-list">
-                  {visibleTasks.map((task) => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      onStatusChange={updateTaskStatus}
-                      onDelete={deleteTask}
-                      onAttachmentDelete={deleteTaskAttachment}
-                      disabled={actionTaskId !== null}
-                    />
-                  ))}
-                </div>
+        <Routes>
+          <Route
+            path="/tasks"
+            element={
+              taskLoading ? (
+                <main className="main-content">
+                  <p>Loading tasks...</p>
+                </main>
+              ) : taskError ? (
+                <main className="main-content">
+                  <p>{taskError}</p>
+                  <button onClick={fetchTasks}>Retry</button>
+                </main>
               ) : (
-                <div className="empty-state">
-                  <span aria-hidden="true">✦</span>
-                  <h3>No tasks found</h3>
-                  <p>Try a different search or create a new task to get started.</p>
-                  <button type="button" className="text-button" onClick={() => setShowTaskForm(true)}>
-                    Create a task
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
-          <footer className="page-footer">Made for focused teams <span aria-hidden="true">·</span> PulseWorks AI</footer>
-        </main>
+                <Tasks
+                  tasks={tasks}
+                  onTaskCreate={handleTaskCreate}
+                  onStatusChange={handleStatusChange}
+                />
+              )
+            }
+          />
+
+          <Route
+            path="/analytics"
+            element={<Analytics tasks={tasks} />}
+          />
+
+          <Route
+            path="/settings"
+            element={<Settings />}
+          />
+
+          <Route
+            path="/external-api"
+            element={<ExternalAPI />}
+          />
+
+          <Route
+            path="*"
+            element={<Navigate to="/tasks" replace />}
+          />
+        </Routes>
       </div>
     </div>
-  )
+  );
 }
 
-export default App
+function App() {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <div className="auth-loading">Checking login...</div>;
+  }
+
+  return (
+    <Routes>
+      <Route
+        path="/login"
+        element={
+          user ? <Navigate to="/tasks" replace /> : <Login />
+        }
+      />
+
+      <Route
+        path="/register"
+        element={
+          user ? <Navigate to="/tasks" replace /> : <Register />
+        }
+      />
+
+      <Route element={<ProtectedRoute />}>
+        <Route path="/*" element={<WorkspaceLayout />} />
+      </Route>
+    </Routes>
+  );
+}
+
+export default App;

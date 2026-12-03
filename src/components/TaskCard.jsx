@@ -1,94 +1,71 @@
-import Icon from './Icon.jsx'
-import './TaskCard.css'
-
-function formatDueDate(value) {
-  if (!value) return 'No due date'
-  const [year, month, day] = value.split('-').map(Number)
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(
-    new Date(year, month - 1, day),
-  )
-}
 
 function TaskCard({
-  task,
+  id,
+  _id,
+  title,
+  description,
+  priority,
+  status,
+  dueDate,
+  attachment,
   onStatusChange,
-  onDelete,
-  onAttachmentDelete,
-  disabled = false,
 }) {
-  const isComplete = task.status === 'Completed'
-  const attachments = task.attachments || []
+  const taskId = _id || id;
 
   return (
-    <article className={`task-card${isComplete ? ' task-card-completed' : ''}`}>
-      <button
-        type="button"
-        className={`task-check${isComplete ? ' task-check-checked' : ''}`}
-        aria-label={isComplete ? `Reopen ${task.title}` : `Complete ${task.title}`}
-        onClick={() => onStatusChange(task.id, isComplete ? 'To do' : 'Completed')}
-        disabled={disabled}
-      >
-        {isComplete ? <Icon name="check" size={14} /> : null}
-      </button>
-      <div className="task-card-main">
-        <div className="task-title-row">
-          <h3>{task.title}</h3>
-          <span className={`priority-badge priority-${task.priority.toLowerCase()}`}>
-            <span aria-hidden="true" />{task.priority}
-          </span>
-        </div>
-        <p className="task-description">{task.description}</p>
-        <div className="task-metadata">
-          <span className="category-badge">{task.category}</span>
-          <span className={`status-badge status-${task.status.toLowerCase().replace(' ', '-')}`}>
-            {task.status}
-          </span>
-          <span className="task-due-date"><Icon name="calendar" size={14} /> Due {formatDueDate(task.dueDate)}</span>
-        </div>
-        <div className="task-attachments">
-          <strong>Attachments</strong>
-          {attachments.length ? (
-            <div className="task-attachment-list">
-              {attachments.map((attachment) => (
-                <div className="task-attachment" key={attachment.id}>
-                  <a
-                    className="task-attachment-link"
-                    href={attachment.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Open ${attachment.originalName}`}
-                  >
-                    <img src={attachment.url} alt={attachment.originalName} loading="lazy" />
-                  </a>
-                  <button
-                    type="button"
-                    className="task-attachment-remove"
-                    onClick={() => onAttachmentDelete(task.id, attachment.id)}
-                    disabled={disabled}
-                    aria-label={`Remove attachment ${attachment.originalName}`}
-                    title={`Remove ${attachment.originalName}`}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="task-attachments-empty">No attachments</span>
-          )}
-        </div>
+    <div className="task-card">
+      <div className="task-card-header">
+        <span className={`priority-badge ${(priority || "low").toLowerCase()}`}>
+          {priority}
+        </span>
+
+        <span className={`task-status ${(status || "pending").toLowerCase().replace(" ", "-")}`}>
+          {status}
+        </span>
       </div>
+
+      <h3>{title}</h3>
+      <p>{description}</p>
+
+      <div className="task-card-footer">
+        <span>
+          Due date: {dueDate ? new Date(dueDate).toLocaleDateString() : "Not set"}
+        </span>
+      </div>
+
+      {attachment && (
+        <div className="task-attachment">
+          <img
+            src={attachment}
+            alt="Task attachment"
+            style={{
+              width: "180px",
+              height: "120px",
+              objectFit: "cover",
+              borderRadius: "8px",
+            }}
+          />
+
+          <p>
+            <a href={attachment} target="_blank" rel="noopener noreferrer">
+              View Image Link
+            </a>
+          </p>
+        </div>
+      )}
+
       <button
-        type="button"
-        className="task-delete-button"
-        aria-label={`Delete ${task.title}`}
-        onClick={() => onDelete(task.id)}
-        disabled={disabled}
+        onClick={() =>
+          onStatusChange(
+            taskId,
+            status === "Pending" ? "Completed" : "Pending"
+          )
+        }
       >
-        <Icon name="trash" size={16} />
+        {status === "Pending" ? "Mark as Completed" : "Mark as Pending"}
       </button>
-    </article>
-  )
+    </div>
+  );
 }
 
-export default TaskCard
+export default TaskCard;

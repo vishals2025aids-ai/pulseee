@@ -1,84 +1,68 @@
-import { useState } from 'react'
-import Icon from './Icon.jsx'
-import './Navbar.css'
 
-function Navbar({ search, onSearchChange, onMenuClick, onHomeClick, user, onLogout }) {
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
-  const initials = user.name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
+import { Search, Bell, UserCircle, LogOut } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+
+function Navbar() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleLogout() {
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (error) {
+      console.error("Logout failed:", error);
+      alert("Unable to logout. Please try again.");
+    }
+  }
 
   return (
-    <header className="navbar">
-      <button type="button" className="mobile-menu-button" onClick={onMenuClick} aria-label="Toggle navigation">
-        <Icon name="menu" />
-      </button>
-      <a className="navbar-brand" href="#dashboard" aria-label="PulseWorks AI dashboard" onClick={onHomeClick}>
-        <span className="navbar-logo" aria-hidden="true"><span /></span>
-        <span>pulseworks<span className="brand-ai">.ai</span></span>
-      </a>
+    <nav className="navbar">
+      <div className="navbar-brand">
+        <div className="brand-logo">P</div>
+        <h2>PulseWorks AI</h2>
+      </div>
+
       <div className="navbar-search">
-        <Icon name="search" size={18} />
+        <Search size={18} />
         <input
-          type="search"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search tasks..."
-          aria-label="Search tasks"
+          type="text"
+          placeholder="Search tasks, projects..."
         />
-        <kbd>⌘ K</kbd>
       </div>
+
       <div className="navbar-actions">
-        <div className="notification-wrap">
-          <button
-            type="button"
-            className="icon-button notification-button"
-            aria-label="Notifications"
-            aria-expanded={notificationsOpen}
-            onClick={() => setNotificationsOpen((open) => !open)}
-          >
-            <Icon name="bell" size={19} />
-            <span className="notification-dot" />
-          </button>
-          {notificationsOpen && (
-            <div className="notification-popover" role="status">
-              <strong>You’re all caught up</strong>
-              <p>New task updates will appear here.</p>
-            </div>
-          )}
+        <button
+          className="icon-button"
+          aria-label="Notifications"
+          type="button"
+        >
+          <Bell size={20} />
+        </button>
+
+        <div className="user-profile">
+          <UserCircle size={30} />
+          <div>
+            <strong>{user?.name || "User"}</strong>
+            <small>
+              {user?.role === "admin" ? "Administrator" : "Member"}
+            </small>
+          </div>
         </div>
-        <span className="navbar-separator" />
-        <div className="profile-wrap">
-          <button
-            type="button"
-            className="profile-button"
-            aria-label={`${user.name}, ${user.role} account profile`}
-            aria-expanded={profileOpen}
-            onClick={() => setProfileOpen((open) => !open)}
-          >
-            <span className="avatar">{initials}</span>
-            <span className="profile-copy"><strong>{user.name}</strong><small>{user.role}</small></span>
-            <span className="profile-chevron" aria-hidden="true">⌄</span>
-          </button>
-          {profileOpen && (
-            <div className="profile-popover" role="status">
-              <span className="avatar">{initials}</span>
-              <span className="profile-details">
-                <strong>{user.name}</strong>
-                <small>{user.email}</small>
-                <small className="profile-role">{user.role}</small>
-                <button type="button" className="profile-logout" onClick={onLogout}>Sign out</button>
-              </span>
-            </div>
-          )}
-        </div>
+
+        <button
+          className="icon-button"
+          type="button"
+          onClick={handleLogout}
+          aria-label="Logout"
+          title="Logout"
+        >
+          <LogOut size={20} />
+        </button>
       </div>
-    </header>
-  )
+    </nav>
+  );
 }
 
-export default Navbar
+export default Navbar;

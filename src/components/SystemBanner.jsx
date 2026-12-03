@@ -1,49 +1,30 @@
-import { useEffect, useState } from 'react'
-import './SystemBanner.css'
 
-function getLocalTime() {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(new Date())
-}
+import { useEffect, useState } from "react";
 
 function SystemBanner() {
-  const [time, setTime] = useState(getLocalTime)
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine)
+  const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
-    const updateTime = () => setTime(getLocalTime())
-    const goOnline = () => setIsOnline(true)
-    const goOffline = () => setIsOnline(false)
-    const intervalId = window.setInterval(updateTime, 1000)
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
 
-    window.addEventListener('online', goOnline)
-    window.addEventListener('offline', goOffline)
-    return () => {
-      window.clearInterval(intervalId)
-      window.removeEventListener('online', goOnline)
-      window.removeEventListener('offline', goOffline)
-    }
-  }, [])
+    return () => clearInterval(timer);
+  }, []);
 
   return (
-    <div className="system-banner" aria-label="System status">
-      <div className="system-brand">
-        <span className="brand-mark" aria-hidden="true"><span /></span>
-        <span>PulseWorks <strong>AI</strong></span>
+    <div className="system-banner">
+      <div className="system-status">
+        <span className="status-dot"></span>
+        <span>All Systems Operational</span>
       </div>
-      <div className="system-details">
-        <span className="system-clock"><span aria-hidden="true">◷</span> Local time <strong>{time}</strong></span>
-        <span className="system-divider" aria-hidden="true" />
-        <span className={`connection-status ${isOnline ? 'is-online' : 'is-offline'}`} role="status">
-          <span className="connection-dot" aria-hidden="true" />
-          {isOnline ? 'All systems operational' : 'You are offline'}
-        </span>
+
+      <div className="system-time">
+        {currentTime.toLocaleDateString()} |{" "}
+        {currentTime.toLocaleTimeString()}
       </div>
     </div>
-  )
+  );
 }
 
-export default SystemBanner
+export default SystemBanner;
