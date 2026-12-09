@@ -1,29 +1,8 @@
-# Dependencies
 node_modules/
-.pnp
-.pnp.js
-
-# Build outputs
 dist/
-dist-ssr/
-build/
-*.local
-*.tsbuildinfo
-
-# Environment files
 .env
-.env.local
-.env.*.local
-
-# Logs
-logs/
+.env.*
+!.env.example
+!.env.docker.example
 *.log
-npm-debug.log*
-
-# Editor & OS files
-.vscode/*
-!.vscode/extensions.json
-.idea/
 .DS_Store
-Thumbs.db
-coverage/
